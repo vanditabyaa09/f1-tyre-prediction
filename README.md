@@ -44,6 +44,36 @@ therefore needs fuel load (lap number) as well as tyre age to separate the two.
 Compound colours: Soft red, Medium gold, Hard blue (not F1's white, so it shows on
 a white background), Intermediate green, Wet purple.
 
+## Cleaning (Step 3)
+
+```bash
+python -m src.clean    # data/all_laps.parquet -> data/clean_laps.parquet
+```
+
+Rules run in order; each one's effect is reported so nothing disappears silently.
+
+| Rule | Laps removed | % of raw |
+|---|---:|---:|
+| Missing lap time | 71 | 0.1 |
+| Wet race (Intermediate/Wet tyres used) | 6,211 | 12.2 |
+| Lap 1 (standing start) | 753 | 1.5 |
+| Pit-in lap | 1,226 | 2.4 |
+| Pit-out lap (incl. red-flag restarts) | 1,420 | 2.8 |
+| Safety Car / VSC / red flag | 1,401 | 2.7 |
+| First lap after a Safety Car | 598 | 1.2 |
+| > 105% of the race's median lap | 318 | 0.6 |
+| Spike vs. neighbouring laps in the stint | 1,281 | 2.5 |
+| **Clean laps kept** | **37,696 of 50,975** | **73.9** |
+
+Two design choices, both checked against real stints:
+
+- **Slow laps are judged against the race median, not 107% of the fastest lap.**
+  The fastest lap is usually a late push on new Softs; 107% of it removed 2,435
+  normal heavy-fuel laps the model needs.
+- **Outliers are judged against a rolling 5-lap median, not a straight line.**
+  A straight-line fit flagged the real tyre "cliff" at the end of long stints as
+  outliers, which would hide exactly the wear we want to measure.
+
 ## Tests
 
 ```bash
@@ -59,7 +89,7 @@ known degradation rate; plus sanity checks on the downloaded dataset.
 - [x] Step 0: Project setup
 - [x] Step 1: Load race laps from OpenF1 (laps, tyres, stints, pit & SC flags, weather)
 - [x] Step 2: Plot tyre strategies and lap times
-- [ ] Step 3: Clean data (pit laps, safety car laps, outliers)
+- [x] Step 3: Clean data (pit laps, safety car laps, outliers)
 - [ ] Step 4: Feature engineering
 - [ ] Step 5: Train & evaluate regression models
 - [ ] Step 6: Simulate one-stop vs two-stop strategies
