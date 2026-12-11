@@ -39,5 +39,6 @@ Lap timing comes from the free [OpenF1 API](https://openf1.org) (no login, data 
 FastF1 was the original plan, but F1's live-timing server now requires an F1 TV account.
 
 ```bash
-python -m src.data --year 2024 --gp Bahrain   # -> data/2024_bahrain_R.parquet
+python -m src.data --seasons 2023 2024        # all 46 races -> data/all_laps.parquet (~51k laps)
+python -m src.data --year 2024 --gp Bahrain   # one race   -> data/2024_bahrain_R.parquet
 ```

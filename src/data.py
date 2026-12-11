@@ -9,7 +9,8 @@ Data source: https://openf1.org (free, no login; historical data from 2023).
 Raw API responses are cached in cache/openf1/ so re-runs don't re-download.
 
 Usage:
-    python -m src.data --year 2024 --gp Bahrain
+    python -m src.data --seasons 2023 2024      # every race -> data/all_laps.parquet
+    python -m src.data --year 2024 --gp Bahrain   # one race
 """
 
 import argparse
@@ -97,9 +98,25 @@ def neutralised_laps(race_control: list[dict]) -> set[int]:
     return laps
 
 
+def list_races(year: int) -> list[dict]:
+    """All Grand Prix race sessions of a season that have already finished (no sprints)."""
+    now = pd.Timestamp.now(tz="UTC")
+    races = get("sessions", year=year, session_name="Race")
+    return sorted(
+        (r for r in races
+         if not r.get("is_cancelled") and pd.Timestamp(r["date_end"]) < now),
+        key=lambda r: r["date_start"],
+    )
+
+
 def load_race_laps(year: int, gp: str) -> pd.DataFrame:
-    """Return one row per lap for a race, with tyres, flags and weather attached."""
-    race = find_race(year, gp)
+    """Return one row per lap for a race, found by name (e.g. 'Bahrain')."""
+    return load_session_laps(find_race(year, gp))
+
+
+def load_session_laps(race: dict) -> pd.DataFrame:
+    """Return one row per lap for a race session, with tyres, flags and weather attached."""
+    year = race["year"]
     sk = race["session_key"]
     meeting = get("meetings", meeting_key=race["meeting_key"])[0]
 
@@ -135,21 +152,23 @@ def load_race_laps(year: int, gp: str) -> pd.DataFrame:
 
     # Weather: latest reading at or before the start of each lap.
     df["date_start"] = pd.to_datetime(df["date_start"], format="ISO8601")
-    weather["date"] = pd.to_datetime(weather["date"], format="ISO8601")
     df = df.sort_values("date_start")
-    no_start = df["date_start"].isna()       # e.g. lap 1 for some drivers
-    df = pd.concat([
-        pd.merge_asof(
-            df[~no_start], weather.sort_values("date"),
-            left_on="date_start", right_on="date", direction="backward",
-        ),
-        df[no_start],
-    ])
+    if len(weather):
+        weather["date"] = pd.to_datetime(weather["date"], format="ISO8601")
+        no_start = df["date_start"].isna()   # e.g. lap 1 for some drivers
+        df = pd.concat([
+            pd.merge_asof(
+                df[~no_start], weather.sort_values("date"),
+                left_on="date_start", right_on="date", direction="backward",
+            ),
+            df[no_start],
+        ])
 
     out = pd.DataFrame({
         "Year": year,
         "EventName": meeting["meeting_name"],
         "Location": race["location"],
+        "RaceDate": race["date_start"][:10],
         "SessionKey": sk,
         "Driver": df["name_acronym"],
         "DriverNumber": df["driver_number"],
@@ -159,9 +178,9 @@ def load_race_laps(year: int, gp: str) -> pd.DataFrame:
         "Sector1": df["duration_sector_1"],
         "Sector2": df["duration_sector_2"],
         "Sector3": df["duration_sector_3"],
-        "Stint": df["stint_number"].astype(int),
+        "Stint": df["stint_number"].astype("Int64"),
         "Compound": df["compound"],
-        "TyreLife": df["TyreLife"].astype(int),
+        "TyreLife": df["TyreLife"].astype("Int64"),
         "IsPitInLap": df["IsPitInLap"],
         "IsPitOutLap": df["IsPitOutLap"],
         "IsNeutralised": df["IsNeutralised"],
@@ -175,34 +194,70 @@ def load_race_laps(year: int, gp: str) -> pd.DataFrame:
     return out.sort_values(["Driver", "LapNumber"]).reset_index(drop=True)
 
 
-def save(df: pd.DataFrame, year: int, gp: str) -> Path:
+def save(df: pd.DataFrame, name: str) -> Path:
     DATA_DIR.mkdir(exist_ok=True)
-    path = DATA_DIR / f"{year}_{gp.lower().replace(' ', '_')}_R.parquet"
+    path = DATA_DIR / name
+    path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path, index=False)
     return path
 
 
+def race_file_name(race: dict) -> str:
+    return f"races/{race['year']}_{race['date_start'][5:10]}_{race['location'].lower().replace(' ', '_')}.parquet"
+
+
+def load_seasons(years: list[int]) -> pd.DataFrame:
+    """Download every finished race of the given seasons, one file per race + one combined."""
+    frames, failed = [], []
+    for year in years:
+        races = list_races(year)
+        print(f"\n{year}: {len(races)} races")
+        for race in races:
+            label = f"{year} {race['location']}"
+            try:
+                df = load_session_laps(race)
+            except Exception as exc:          # keep going if one race has bad data
+                failed.append(label)
+                print(f"  ✗ {label:28} FAILED: {exc}")
+                continue
+            save(df, race_file_name(race))
+            frames.append(df)
+            print(f"  ✓ {label:28} {len(df):5} laps  {df['Driver'].nunique():2} drivers  "
+                  f"SC/VSC laps: {df.loc[df['IsNeutralised'], 'LapNumber'].nunique():2}  "
+                  f"compounds: {','.join(sorted(df['Compound'].dropna().unique()))}")
+    if failed:
+        print(f"\nFailed races ({len(failed)}): {failed}")
+    return pd.concat(frames, ignore_index=True)
+
+
+def summarise(df: pd.DataFrame) -> None:
+    print(f"\nTotal: {len(df):,} laps, {df['SessionKey'].nunique()} races, "
+          f"{df['Driver'].nunique()} drivers")
+    print("\nLaps per compound:")
+    print(df["Compound"].value_counts(dropna=False).to_string())
+    print(f"\nPit-in laps: {df['IsPitInLap'].sum()}   Pit-out laps: {df['IsPitOutLap'].sum()}   "
+          f"SC/VSC laps: {df['IsNeutralised'].sum()}   Missing lap times: {df['LapTimeSeconds'].isna().sum()}   "
+          f"Missing track temp: {df['TrackTemp'].isna().sum()}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download race laps from OpenF1.")
-    parser.add_argument("--year", type=int, default=2024)
+    parser.add_argument("--seasons", type=int, nargs="+",
+                        help="Download every race of these seasons, e.g. --seasons 2023 2024")
+    parser.add_argument("--year", type=int, default=2024, help="Single race: season")
     parser.add_argument("--gp", default="Bahrain",
-                        help="Country, city or circuit, e.g. 'Bahrain', 'Monza', 'Miami'")
+                        help="Single race: country, city or circuit, e.g. 'Bahrain', 'Monza'")
     args = parser.parse_args()
 
-    df = load_race_laps(args.year, args.gp)
-    path = save(df, args.year, args.gp)
+    if args.seasons:
+        df = load_seasons(args.seasons)
+        path = save(df, "all_laps.parquet")
+    else:
+        df = load_race_laps(args.year, args.gp)
+        path = save(df, f"{args.year}_{args.gp.lower().replace(' ', '_')}_R.parquet")
 
-    print(f"Saved {len(df)} laps from {df['Driver'].nunique()} drivers "
-          f"({df['EventName'].iloc[0]}, {df['TotalLaps'].iloc[0]} laps) -> {path.relative_to(ROOT)}")
-    print("\nLaps per compound:")
-    print(df["Compound"].value_counts().to_string())
-    print(f"\nPit-in laps: {df['IsPitInLap'].sum()}   Pit-out laps: {df['IsPitOutLap'].sum()}   "
-          f"SC/VSC laps: {df['IsNeutralised'].sum()}   Missing lap times: {df['LapTimeSeconds'].isna().sum()}")
-    print(f"Track temp range: {df['TrackTemp'].min()}-{df['TrackTemp'].max()} °C")
-    print("\nSample rows (VER, laps 15-20):")
-    cols = ["Driver", "LapNumber", "LapTimeSeconds", "Compound", "TyreLife", "Stint",
-            "IsPitInLap", "IsPitOutLap", "TrackTemp"]
-    print(df[(df["Driver"] == "VER") & df["LapNumber"].between(15, 20)][cols].to_string(index=False))
+    summarise(df)
+    print(f"\nSaved -> {path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
