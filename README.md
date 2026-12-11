@@ -10,6 +10,7 @@ to compare one-stop vs two-stop pit strategies.
 ```
 notebooks/   exploration & modelling notebooks
 figures/     charts used in this README
+models/      trained model (git-ignored) + metrics.json
 tests/       unit tests (python -m unittest discover -s tests -t .)
 src/         reusable code (data loading, features, model, strategy sim)
 data/        processed lap datasets (git-ignored)
@@ -110,6 +111,50 @@ recovers 3.03 s. The tests lock this in.
 Tyre age and fuel load are only moderately correlated (−0.51), because drivers
 pit on different laps, which is what lets the model tell them apart.
 
+## Model (Step 5)
+
+```bash
+python -m src.model   # data/features.parquet -> models/lap_model.joblib, models/metrics.json
+```
+
+| Model | What it is |
+|---|---|
+| Baseline | every lap at the driver's race-average pace |
+| Linear | fixed-effects regression: fuel load + a wear rate per compound + track temperature |
+| Linear + boosted trees | the linear model plus gradient boosting (scikit-learn `HistGradientBoostingRegressor`) on what the line misses: tyre cliffs, track-specific wear |
+
+Scored only on races the model never saw. Predictions are centred per driver-race
+like the target, so the score measures how lap time *changes* through a race.
+
+| Model | MAE, 5-fold by race | MAE, train 2023 → test 2024 | R² (5-fold) |
+|---|---:|---:|---:|
+| Baseline | 0.804 s | 0.820 s | 0.00 |
+| Linear | 0.457 s (−43%) | 0.462 s (−44%) | 0.61 |
+| **Linear + boosted** | **0.435 s (−46%)** | **0.447 s (−46%)** | **0.64** |
+
+![Model comparison](figures/05_model_comparison.png)
+
+![Predicted degradation](figures/06_predicted_degradation.png)
+
+**What the model learned** (linear coefficients, all 41 races):
+
+| Effect | Estimate |
+|---|---|
+| Full fuel tank vs empty | +3.3 s per lap |
+| Soft wear | +0.067 s per lap of tyre age |
+| Medium wear | +0.041 s per lap |
+| Hard wear | +0.037 s per lap |
+| Soft vs Hard on new tyres | 0.31 s faster |
+| Track temperature (within a race) | +0.03 s per °C |
+
+The boosted model adds what a straight line can't: new tyres lose ~0.2 s over
+their first 3 laps, then wear more slowly. Curves stop where 95% of each
+compound's laps end, so nothing is extrapolated past the data.
+
+**Limitations:** no traffic or dirty-air effect; fuel is modelled as linear in
+laps remaining; Pirelli's compound choice (C1–C5) differs by race but the data
+only says Soft/Medium/Hard; 7 of 24 circuits appear in only one season.
+
 ## Tests
 
 ```bash
@@ -127,7 +172,7 @@ known degradation rate; plus sanity checks on the downloaded dataset.
 - [x] Step 2: Plot tyre strategies and lap times
 - [x] Step 3: Clean data (pit laps, safety car laps, outliers)
 - [x] Step 4: Feature engineering
-- [ ] Step 5: Train & evaluate regression models
+- [x] Step 5: Train & evaluate regression models
 - [ ] Step 6: Simulate one-stop vs two-stop strategies
 - [ ] Step 7: README results, plots, optional Streamlit app
 

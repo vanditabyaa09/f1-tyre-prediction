@@ -1,0 +1,59 @@
+{
+  "cv_by_race": [
+    {
+      "model": "Baseline (driver average)",
+      "MAE": 0.8038,
+      "RMSE": 0.9924,
+      "R2": -0.0,
+      "MAE vs baseline": "+0%"
+    },
+    {
+      "model": "Linear (fuel + wear)",
+      "MAE": 0.457,
+      "RMSE": 0.6219,
+      "R2": 0.608,
+      "MAE vs baseline": "-43%"
+    },
+    {
+      "model": "Linear + boosted trees",
+      "MAE": 0.4346,
+      "RMSE": 0.5938,
+      "R2": 0.6421,
+      "MAE vs baseline": "-46%"
+    }
+  ],
+  "season_2023_to_2024": [
+    {
+      "model": "Baseline (driver average)",
+      "MAE": 0.8204,
+      "RMSE": 1.0151,
+      "R2": 0.0,
+      "MAE vs baseline": "+0%"
+    },
+    {
+      "model": "Linear (fuel + wear)",
+      "MAE": 0.4616,
+      "RMSE": 0.6455,
+      "R2": 0.5956,
+      "MAE vs baseline": "-44%"
+    },
+    {
+      "model": "Linear + boosted trees",
+      "MAE": 0.4469,
+      "RMSE": 0.6319,
+      "R2": 0.6125,
+      "MAE vs baseline": "-46%"
+    }
+  ],
+  "linear_coefficients": {
+    "IsSoft": -0.31274,
+    "IsMedium": -0.04477,
+    "TyreLife_Soft": 0.06661,
+    "TyreLife_Medium": 0.04119,
+    "TyreLife_Hard": 0.03743,
+    "FuelLoad": 3.31142,
+    "TrackTempDelta": 0.03137
+  },
+  "laps": 37696,
+  "races": 41
+}
