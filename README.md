@@ -74,6 +74,42 @@ Two design choices, both checked against real stints:
   A straight-line fit flagged the real tyre "cliff" at the end of long stints as
   outliers, which would hide exactly the wear we want to measure.
 
+## Features (Step 4)
+
+```bash
+python -m src.features   # data/clean_laps.parquet -> data/features.parquet
+```
+
+**Target:** `LapDelta` = lap time minus the driver's average lap in that race, so
+car, driver and circuit speed cancel out and the model learns only what tyres,
+fuel and temperature do.
+
+| Feature | Meaning |
+|---|---|
+| `IsSoft` / `IsMedium` / `IsHard` | tyre compound |
+| `TyreLife`, `TyreLife_<compound>` | tyre age, and a separate wear rate per compound |
+| `FuelLoad` | `1 − lap / total laps`: 1 = full tank, 0 = empty (comparable across race lengths) |
+| `TrackTemp`, `TrackTempDelta` | track temperature, and its change from the race average |
+| `Circuit_<name>` | one column per circuit (24) |
+
+**Pitfall found and fixed:** subtracting each driver's average (or median) lap
+is not enough, because that average depends on their own strategy. On synthetic
+races with a known 3.0 s fuel effect it estimated 3.8 s (4.3 s with the median).
+Centring the features within each driver-race as well (a fixed-effects fit)
+recovers 3.03 s. The tests lock this in.
+
+**Separation check** (fixed-effects linear fit on the real data):
+
+| Effect | Estimate |
+|---|---|
+| Full fuel tank vs empty | +3.4 s per lap (≈ 0.06 s per lap of fuel carried) |
+| Soft wear | +0.066 s per lap of tyre age |
+| Medium wear | +0.041 s per lap of tyre age |
+| Hard wear | +0.037 s per lap of tyre age |
+
+Tyre age and fuel load are only moderately correlated (−0.51), because drivers
+pit on different laps, which is what lets the model tell them apart.
+
 ## Tests
 
 ```bash
@@ -90,7 +126,7 @@ known degradation rate; plus sanity checks on the downloaded dataset.
 - [x] Step 1: Load race laps from OpenF1 (laps, tyres, stints, pit & SC flags, weather)
 - [x] Step 2: Plot tyre strategies and lap times
 - [x] Step 3: Clean data (pit laps, safety car laps, outliers)
-- [ ] Step 4: Feature engineering
+- [x] Step 4: Feature engineering
 - [ ] Step 5: Train & evaluate regression models
 - [ ] Step 6: Simulate one-stop vs two-stop strategies
 - [ ] Step 7: README results, plots, optional Streamlit app
