@@ -144,6 +144,12 @@ class CurvesTest(unittest.TestCase):
             self.assertEqual(c["Delta"].iloc[0], 0.0)
             np.testing.assert_allclose(c["Delta"], rate * (c["TyreLife"] - 1), atol=1e-9)
 
+    def test_compound_without_laps_is_skipped(self):
+        df = synthetic()
+        df = df[df["Compound"] != "SOFT"]
+        curves = M.degradation_curves(M.LinearFE().fit(df), df)
+        self.assertEqual(set(curves["Compound"]), {"MEDIUM", "HARD"})
+
     def test_curves_stop_at_data_coverage(self):
         df = synthetic()
         curves = M.degradation_curves(M.LinearFE().fit(df), df)

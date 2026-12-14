@@ -204,17 +204,24 @@ def mae_by_compound(df: pd.DataFrame, splits) -> pd.DataFrame:
 
 # -------------------------------------------------------------------- curves
 
+MIN_CURVE_LAPS = 30   # fewer laps than this on a compound: no curve for it
+
+
 def degradation_curves(model, df: pd.DataFrame) -> pd.DataFrame:
     """Predicted effect of tyre age alone, per compound (fuel and temperature held fixed).
 
     Averaged over every race in df, relative to the same compound at age 1.
     Each curve stops at the age 95% of that compound's laps fall under, so it
-    never extrapolates past what the data covers.
+    never extrapolates past what the data covers. A compound with fewer than
+    MIN_CURVE_LAPS laps in df gets no curve.
     """
     rows = []
     races = df.drop_duplicates(GROUP)
     for comp in COMPOUNDS:
-        max_age = int(df.loc[df["Compound"] == comp, "TyreLife"].quantile(0.95))
+        ages = df.loc[df["Compound"] == comp, "TyreLife"]
+        if len(ages) < MIN_CURVE_LAPS:       # e.g. no Softs raced at Monza 2023
+            continue
+        max_age = int(ages.quantile(0.95))
         for age in range(1, max_age + 1):
             grid = races.copy()
             grid["Compound"] = comp

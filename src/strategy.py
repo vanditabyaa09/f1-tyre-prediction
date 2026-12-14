@@ -350,7 +350,9 @@ def simulate(year: int, gp: str, make_figures: bool = True) -> dict:
 
     result = {"race": race_name, "total_laps": total_laps, "pit_loss": pit_loss,
               "pit_source": pit_source, "plans": plans, "actual": actual,
-              "winner": winner_row, "max_stint": max_stint}
+              "winner": winner_row, "max_stint": max_stint,
+              "cost": cost, "session_key": sk, "location": location,
+              "event": race["EventName"].iloc[0], "track_temp": float(race["TrackTemp"].mean())}
     if make_figures:
         from src import plots
         slug = f"{year}_{location.lower().replace(' ', '_')}"
