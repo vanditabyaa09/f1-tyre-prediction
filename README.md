@@ -121,7 +121,8 @@ python -m src.model   # data/features.parquet -> models/lap_model.joblib, models
 |---|---|
 | Baseline | every lap at the driver's race-average pace |
 | Linear | fixed-effects regression: fuel load + a wear rate per compound + track temperature |
-| Linear + boosted trees | the linear model plus gradient boosting (scikit-learn `HistGradientBoostingRegressor`) on what the line misses: tyre cliffs, track-specific wear |
+| Linear + circuit wear | adds an extra wear rate per circuit, ridge-shrunk towards the average (strength picked by cross-validation) |
+| Linear + boosted trees | linear + circuit wear, plus gradient boosting (scikit-learn `HistGradientBoostingRegressor`) on what the lines miss: tyre cliffs, temperature effects |
 
 Scored only on races the model never saw. Predictions are centred per driver-race
 like the target, so the score measures how lap time *changes* through a race.
@@ -130,7 +131,14 @@ like the target, so the score measures how lap time *changes* through a race.
 |---|---:|---:|---:|
 | Baseline | 0.804 s | 0.820 s | 0.00 |
 | Linear | 0.457 s (−43%) | 0.462 s (−44%) | 0.61 |
-| **Linear + boosted** | **0.435 s (−46%)** | **0.447 s (−46%)** | **0.64** |
+| Linear + circuit wear | 0.446 s (−45%) | 0.456 s (−44%) | 0.62 |
+| **Linear + boosted** | **0.433 s (−46%)** | **0.451 s (−45%)** | **0.64** |
+
+**Circuits differ a lot.** Fitted on its own, Bahrain wears Hards at ~0.11 s/lap,
+three times the 0.037 average; Jeddah and Silverstone are far gentler. The
+per-circuit term captures this (shrunk, so circuits with little data stay near
+the average). It was added after the strategy simulator (Step 6) kept
+recommending too few stops at high-wear tracks.
 
 ![Model comparison](figures/05_model_comparison.png)
 
@@ -155,6 +163,70 @@ compound's laps end, so nothing is extrapolated past the data.
 laps remaining; Pirelli's compound choice (C1–C5) differs by race but the data
 only says Soft/Medium/Hard; 7 of 24 circuits appear in only one season.
 
+## Strategy simulator (Step 6)
+
+```bash
+python -m src.strategy --year 2024 --gp Sakhir     # one race, with charts
+python -m src.strategy --year 2024 --backtest      # every dry 2024 race vs the real winner
+```
+
+For a race, the simulator tries every legal plan: one stop (two different
+compounds) and two stops (at least two compounds), at every pit lap, with each
+stint between 5 laps and the tyre age 99% of real laps fall under. Race time =
+predicted lap times + stops × pit loss.
+
+- **Lap times** come from the boosted model trained on every race *except* the
+  one being simulated, so its advice is not fitted to the answer.
+- **Pit loss** is measured from the race itself: pit-in lap + pit-out lap minus
+  two normal laps, median over green-flag stops (18–30 s across circuits;
+  25.1 s at Bahrain 2024).
+
+**Bahrain 2024:** the best one-stop (Hard 33 → Soft 24) and the best two-stop
+are only 1.5 s apart over 57 laps, and Verstappen's actual Soft → Hard → Soft
+plan is rated 1.6 s off the best: within the model's uncertainty.
+
+![Race trace, Bahrain 2024](figures/07_strategy_trace_2024_sakhir.png)
+
+![One-stop pit window, Bahrain 2024](figures/08_one_stop_pit_window_2024_sakhir.png)
+
+**Backtest on all 21 dry 2024 races** (model's preferred stop count vs the winner's):
+
+| Race | Model | Margin | Winner | Winner's plan vs model's best | SC/VSC laps | Match |
+|---|---|---:|---|---:|---:|:---:|
+| Sakhir | 1-stop | 1.5 s | VER 2-stop | +1.6 s | 0 | ✗ |
+| Jeddah | 1-stop | 13.6 s | VER 1-stop | +6.3 s | 3 | ✓ |
+| Melbourne | 1-stop | 11.4 s | SAI 2-stop | +14.8 s | 2 | ✗ |
+| Suzuka | 1-stop | 3.9 s | VER 2-stop | — | 2 | ✗ |
+| Shanghai | 1-stop | 8.9 s | VER 2-stop | +18.4 s | 10 | ✗ |
+| Miami | 1-stop | 10.2 s | NOR 1-stop | +0.0 s | 6 | ✓ |
+| Imola | 1-stop | 12.1 s | VER 1-stop | +1.9 s | 0 | ✓ |
+| Monaco | 2-stop | 6.3 s | HAM 1-stop | +11.7 s | 1 | ✗ |
+| Barcelona | 1-stop | 9.1 s | VER 2-stop | +11.1 s | 0 | ✗ |
+| Spielberg | 2-stop | 3.1 s | RUS 2-stop | +0.7 s | 1 | ✓ |
+| Budapest | 2-stop | 1.8 s | PIA 2-stop | +1.7 s | 0 | ✓ |
+| Spa-Francorchamps | 1-stop | 2.9 s | RUS 1-stop | +10.1 s | 0 | ✓ |
+| Zandvoort | 1-stop | 4.2 s | NOR 1-stop | +2.1 s | 0 | ✓ |
+| Monza | 1-stop | 9.6 s | LEC 1-stop | +8.7 s | 0 | ✓ |
+| Baku | 1-stop | 15.8 s | PIA 1-stop | +1.7 s | 0 | ✓ |
+| Marina Bay | 1-stop | 11.2 s | NOR 1-stop | +0.4 s | 0 | ✓ |
+| Austin | 1-stop | 3.7 s | LEC 1-stop | +0.9 s | 3 | ✓ |
+| Mexico City | 2-stop | 0.1 s | SAI 1-stop | +0.6 s | 6 | ✗ |
+| Las Vegas | 1-stop | 15.9 s | RUS 2-stop | +17.0 s | 0 | ✗ |
+| Lusail | 1-stop | 11.0 s | VER 1-stop | — | 12 | ✓ |
+| Yas Island | 1-stop | 7.3 s | NOR 1-stop | +0.2 s | 2 | ✓ |
+
+The model matches the winner's stop count in **13 of 21 races**
+(7 of 10 without a safety car), and rates the winner's actual plan a
+median **1.9 s** off its best. Where it misses, it mostly picks
+one stop where winners stopped twice (Bahrain, Melbourne, Barcelona, Las Vegas):
+the model still underestimates wear at high-degradation races.
+
+**Limitations of the simulator:** no safety cars (a cheap stop under a safety car
+changes the answer, as in Shanghai and Lusail), no traffic or track position,
+every stint on new tyres, the same base pace for every plan. "Winner" is
+reconstructed from lap times; after a red flag that can be wrong (Monaco 2024
+shows Hamilton; Leclerc won). Official results would fix this.
+
 ## Tests
 
 ```bash
@@ -173,7 +245,7 @@ known degradation rate; plus sanity checks on the downloaded dataset.
 - [x] Step 3: Clean data (pit laps, safety car laps, outliers)
 - [x] Step 4: Feature engineering
 - [x] Step 5: Train & evaluate regression models
-- [ ] Step 6: Simulate one-stop vs two-stop strategies
+- [x] Step 6: Simulate one-stop vs two-stop strategies
 - [ ] Step 7: README results, plots, optional Streamlit app
 
 ## Data

@@ -4,8 +4,12 @@ Models (all predict LapDelta, lap time relative to the driver's race average)
     Baseline      every lap = the driver's average pace (predicts 0)
     Linear        fixed-effects linear model: fuel + per-compound wear + track temp.
                   Its coefficients are the headline numbers (s per lap of wear).
-    Boosted       Linear + gradient-boosted trees on what the line misses:
-                  tyre "cliffs", track-specific wear, temperature effects.
+    Linear + circuit wear
+                  adds an extra wear rate per circuit, ridge-shrunk towards 0.
+                  Bahrain wears tyres ~3x faster than Jeddah; one global rate
+                  made the strategy simulator favour too few stops there.
+    Boosted       Linear + circuit wear + gradient-boosted trees on what the
+                  lines miss: tyre "cliffs", temperature effects.
 
 Evaluation
     Predictions are centred within each driver-race, exactly like the target,
@@ -52,24 +56,55 @@ class Baseline:
 
 
 class LinearFE:
-    """Fixed-effects least squares: centre X and y within each driver-race, then fit."""
-    name = "Linear (fuel + wear)"
+    """Fixed-effects least squares: centre X and y within each driver-race, then fit.
 
-    def __init__(self, cols: list[str] = LINEAR_COLS):
+    With circuit_wear=True it also learns an extra wear rate per circuit
+    (TyreLife x circuit). These are ridge-penalised towards 0, so a circuit with
+    little data stays close to the global rate, and an unseen circuit gets
+    exactly the global rate.
+    """
+
+    name = "Linear (fuel + wear)"
+    CIRCUIT_NAME = "Linear + circuit wear"
+
+    def __init__(self, cols: list[str] = LINEAR_COLS, circuit_wear: bool = False,
+                 ridge: float = 1e5):   # 1e5 chosen by 5-fold race CV over 1e3..1e6
         self.cols = cols
+        self.circuit_wear = circuit_wear
+        self.ridge = ridge
+        self.name = self.CIRCUIT_NAME if circuit_wear else LinearFE.name
+
+    def _design(self, df: pd.DataFrame) -> pd.DataFrame:
+        X = df[self.cols].astype(float).copy()
+        if self.circuit_wear:
+            for loc in self.circuits_:
+                X[f"Wear_{loc}"] = df["TyreLife"].astype(float) * (df["Location"] == loc)
+        return X
 
     def fit(self, df: pd.DataFrame) -> "LinearFE":
-        X = within(df, self.cols).to_numpy()
+        self.circuits_ = sorted(df["Location"].unique()) if self.circuit_wear else []
+        X = self._design(df)
+        Xw = (X - X.groupby([df[c] for c in DRIVER_RACE]).transform("mean")).to_numpy()
         y = (df[TARGET] - df.groupby(DRIVER_RACE)[TARGET].transform("mean")).to_numpy()
-        self.coef_ = pd.Series(np.linalg.lstsq(X, y, rcond=None)[0], index=self.cols)
+        if self.circuit_wear:            # ridge on the circuit terms only (row augmentation)
+            n_pen = len(self.circuits_)
+            pen = np.zeros((n_pen, Xw.shape[1]))
+            pen[:, len(self.cols):] = np.sqrt(self.ridge) * np.eye(n_pen)
+            Xw, y = np.vstack([Xw, pen]), np.concatenate([y, np.zeros(n_pen)])
+        self.coef_ = pd.Series(np.linalg.lstsq(Xw, y, rcond=None)[0], index=X.columns)
         return self
 
     def predict(self, df: pd.DataFrame) -> np.ndarray:
         """Uncentred contribution of the features (driver baseline not included)."""
-        return df[self.cols].to_numpy() @ self.coef_.to_numpy()
+        return self._design(df).to_numpy() @ self.coef_.to_numpy()
 
-    def wear_rates(self) -> dict[str, float]:
-        return {c: float(self.coef_[f"TyreLife_{c.title()}"]) for c in COMPOUNDS}
+    def wear_rates(self, location: str | None = None) -> dict[str, float]:
+        extra = float(self.coef_.get(f"Wear_{location}", 0.0)) if location else 0.0
+        return {c: float(self.coef_[f"TyreLife_{c.title()}"]) + extra for c in COMPOUNDS}
+
+    def circuit_extra_wear(self) -> pd.Series:
+        w = self.coef_.filter(like="Wear_")
+        return w.rename(lambda c: c.removeprefix("Wear_")).sort_values(ascending=False)
 
 
 def tree_frame(df: pd.DataFrame, locations: list[str]) -> pd.DataFrame:
@@ -81,7 +116,7 @@ def tree_frame(df: pd.DataFrame, locations: list[str]) -> pd.DataFrame:
 
 
 class BoostedFE:
-    """Linear fixed-effects model + gradient boosting on its within-race residuals."""
+    """Linear model with circuit wear + gradient boosting on its within-race residuals."""
     name = "Linear + boosted trees"
 
     def __init__(self, random_state: int = 0, **gbm_params):
@@ -90,7 +125,7 @@ class BoostedFE:
         params.update(gbm_params)
         self.gbm = HistGradientBoostingRegressor(random_state=random_state,
                                                  categorical_features="from_dtype", **params)
-        self.linear = LinearFE()
+        self.linear = LinearFE(circuit_wear=True)
 
     def fit(self, df: pd.DataFrame) -> "BoostedFE":
         self.linear.fit(df)
@@ -106,7 +141,7 @@ class BoostedFE:
 
 
 def make_models() -> list:
-    return [Baseline(), LinearFE(), BoostedFE()]
+    return [Baseline(), LinearFE(), LinearFE(circuit_wear=True), BoostedFE()]
 
 
 # ------------------------------------------------------------------- evaluation
@@ -201,8 +236,8 @@ def plot_results(cv: pd.DataFrame, curves: pd.DataFrame, linear: LinearFE):
 
     # Model comparison: MAE per model, 5-fold by race
     summary = summarise(cv)
-    fig1, ax = plt.subplots(figsize=(7.5, 2.8))
-    colors = ["#BBBBBB", "#7A9CC6", "#3A7CC8"]
+    fig1, ax = plt.subplots(figsize=(7.5, 3.2))
+    colors = ["#BBBBBB", "#A9C0DE", "#7A9CC6", "#3A7CC8"]
     ax.barh(range(len(summary)), summary["MAE"], color=colors, height=0.55)
     for i, (name, row) in enumerate(summary.iterrows()):
         ax.text(row["MAE"] + 0.005, i, f"{row['MAE']:.3f} s  ({row['MAE vs baseline']})",
@@ -268,6 +303,9 @@ def main() -> None:
     boosted = BoostedFE().fit(df)
     print("\nLinear model coefficients (all data):")
     print(linear.coef_.round(4).to_string())
+    circuit = boosted.linear.circuit_extra_wear()
+    print("\nExtra wear per circuit vs average (s per lap of tyre age), top and bottom 4:")
+    print(pd.concat([circuit.head(4), circuit.tail(4)]).round(3).to_string())
 
     MODEL_DIR.mkdir(exist_ok=True)
     joblib.dump(boosted, MODEL_DIR / "lap_model.joblib")
@@ -275,6 +313,7 @@ def main() -> None:
         "cv_by_race": summarise(cv).round(4).reset_index().to_dict("records"),
         "season_2023_to_2024": summarise(season).round(4).reset_index().to_dict("records"),
         "linear_coefficients": linear.coef_.round(5).to_dict(),
+        "circuit_extra_wear": boosted.linear.circuit_extra_wear().round(5).to_dict(),
         "laps": len(df), "races": int(df[GROUP].nunique()),
     }
     (MODEL_DIR / "metrics.json").write_text(json.dumps(metrics, indent=2))

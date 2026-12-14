@@ -15,10 +15,17 @@
       "MAE vs baseline": "-43%"
     },
     {
+      "model": "Linear + circuit wear",
+      "MAE": 0.4455,
+      "RMSE": 0.6091,
+      "R2": 0.6243,
+      "MAE vs baseline": "-45%"
+    },
+    {
       "model": "Linear + boosted trees",
-      "MAE": 0.4346,
-      "RMSE": 0.5938,
-      "R2": 0.6421,
+      "MAE": 0.4328,
+      "RMSE": 0.5917,
+      "R2": 0.6447,
       "MAE vs baseline": "-46%"
     }
   ],
@@ -38,11 +45,18 @@
       "MAE vs baseline": "-44%"
     },
     {
+      "model": "Linear + circuit wear",
+      "MAE": 0.4564,
+      "RMSE": 0.6426,
+      "R2": 0.5992,
+      "MAE vs baseline": "-44%"
+    },
+    {
       "model": "Linear + boosted trees",
-      "MAE": 0.4469,
-      "RMSE": 0.6319,
-      "R2": 0.6125,
-      "MAE vs baseline": "-46%"
+      "MAE": 0.451,
+      "RMSE": 0.6397,
+      "R2": 0.6029,
+      "MAE vs baseline": "-45%"
     }
   ],
   "linear_coefficients": {
@@ -53,6 +67,32 @@
     "TyreLife_Hard": 0.03743,
     "FuelLoad": 3.31142,
     "TrackTempDelta": 0.03137
+  },
+  "circuit_extra_wear": {
+    "Spielberg": 0.02241,
+    "Sakhir": 0.01675,
+    "Imola": 0.01603,
+    "Suzuka": 0.015,
+    "Monza": 0.01462,
+    "Budapest": 0.01266,
+    "Yas Island": 0.00961,
+    "Marina Bay": 0.00961,
+    "Spa-Francorchamps": 0.00752,
+    "Shanghai": 0.00727,
+    "Barcelona": 0.00371,
+    "Mexico City": 0.00235,
+    "S\u00e3o Paulo": 0.00171,
+    "Zandvoort": 0.00052,
+    "Austin": -0.00321,
+    "Silverstone": -0.00522,
+    "Montr\u00e9al": -0.00576,
+    "Las Vegas": -0.00624,
+    "Miami": -0.00849,
+    "Baku": -0.01331,
+    "Melbourne": -0.01557,
+    "Lusail": -0.01715,
+    "Jeddah": -0.02048,
+    "Monaco": -0.04433
   },
   "laps": 37696,
   "races": 41

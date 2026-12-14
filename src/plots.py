@@ -82,7 +82,14 @@ def dry_races(df: pd.DataFrame) -> pd.DataFrame:
 # -------------------------------------------------------------- 1. strategies
 
 def finishing_order(race: pd.DataFrame) -> list[str]:
-    """Approximate classification: most laps completed, then least total time."""
+    """Approximate classification: most laps completed, then least total time.
+
+    A missing lap time is filled with the median time on that lap, otherwise a
+    driver with a missing lap would look ~100 s faster than they were (median,
+    not slowest: on a red-flag lap the slowest "lap" lasts 40 minutes).
+    """
+    typical = race.groupby("LapNumber")["LapTimeSeconds"].transform("median")
+    race = race.assign(LapTimeSeconds=race["LapTimeSeconds"].fillna(typical))
     totals = race.groupby("Driver").agg(
         laps=("LapNumber", "max"), time=("LapTimeSeconds", "sum")
     )

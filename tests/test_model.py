@@ -39,6 +39,37 @@ class LinearFETest(unittest.TestCase):
         self.assertEqual(M.LinearFE().fit(df).predict(df).shape, (len(df),))
 
 
+class CircuitWearTest(unittest.TestCase):
+    def setUp(self):
+        df = synthetic(n_races=10, noise=0.1)
+        # Track A wears tyres 0.05 s/lap faster than the compound rate
+        a = df["Location"] == "Track A-X"
+        df.loc[a, "LapTimeSeconds"] += 0.05 * df.loc[a, "TyreLife"]
+        self.df = build_features(df.drop(columns=[c for c in df.columns if c.startswith(
+            ("Is", "TyreLife_", "Circuit_", "FuelLoad", "TrackTempDelta", TARGET))]))
+
+    def test_learns_extra_wear_for_harsh_circuit(self):
+        m = M.LinearFE(circuit_wear=True, ridge=1.0).fit(self.df)
+        extra = m.circuit_extra_wear()
+        self.assertAlmostEqual(extra["Track A-X"] - extra["Track B-X"], 0.05, delta=0.01)
+        rates_a, rates_b = m.wear_rates("Track A-X"), m.wear_rates("Track B-X")
+        self.assertAlmostEqual(rates_a["SOFT"] - rates_b["SOFT"], 0.05, delta=0.01)
+
+    def test_ridge_shrinks_towards_global(self):
+        weak = M.LinearFE(circuit_wear=True, ridge=1.0).fit(self.df).circuit_extra_wear()
+        strong = M.LinearFE(circuit_wear=True, ridge=1e9).fit(self.df).circuit_extra_wear()
+        self.assertLess(strong.abs().max(), 0.1 * weak.abs().max())
+
+    def test_unseen_circuit_gets_global_rate(self):
+        m = M.LinearFE(circuit_wear=True).fit(self.df)
+        self.assertEqual(m.wear_rates("Nowhere"), m.wear_rates())
+        new = self.df.head(20).copy()
+        new["Location"] = "Nowhere"
+        base = M.LinearFE(cols=m.cols)
+        base.coef_ = m.coef_[m.cols]
+        np.testing.assert_allclose(m.predict(new), base.predict(new))
+
+
 class EvaluationTest(unittest.TestCase):
     def setUp(self):
         self.df = synthetic()
@@ -57,7 +88,7 @@ class EvaluationTest(unittest.TestCase):
 
     def test_one_row_per_model_and_fold(self):
         res = M.evaluate(self.df, M.race_splits(self.df, 4))
-        self.assertEqual(len(res), 4 * 3)
+        self.assertEqual(len(res), 4 * len(M.make_models()))
         self.assertEqual(set(res["model"]), {m.name for m in M.make_models()})
 
     def test_splits_never_share_a_race(self):
