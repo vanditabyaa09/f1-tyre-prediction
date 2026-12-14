@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/* Style C · engineering blueprint. Tokens are mirrored as Tailwind theme values
+   (bg-paper, text-ink, border-rule, text-accent-text, font-mono, ...). */
+:root {
+  --paper: #edf1f4;        /* drafting paper */
+  --panel: #f6f8fa;        /* figure / table boxes */
+  --grid: #d8e0e7;         /* 24 px background grid */
+  --ink: #0f2740;          /* navy ink: text, rules, primary lines */
+  --ink-2: #2c4258;        /* body text */
+  --muted: #4f6478;        /* labels (4.5:1 on paper) */
+  --rule: #9fb0bf;         /* thin dividers */
+  --line-muted: #6a7f93;   /* secondary chart lines */
+  --accent: #e2571c;       /* safety orange: lines, fills, large numbers */
+  --accent-text: #b8410e;  /* orange for small text (passes 4.5:1) */
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-panel: var(--panel);
+  --color-grid: var(--grid);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-line-muted: var(--line-muted);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --font-sans: var(--font-plex-condensed);
+  --font-mono: var(--font-plex-mono);
+}
+
+body {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--ink);
+}
