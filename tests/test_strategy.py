@@ -197,6 +197,33 @@ class ActualStrategyTest(unittest.TestCase):
         self.assertTrue(actual["Comparable"].all() and actual["Finished"].all())
 
 
+class OfficialResultsTest(unittest.TestCase):
+    def test_official_order_overrides_lap_times(self):
+        raw = raw_race(stops={"AAA": [8], "BBB": [8], "CCC": [10], "DDD": [10]})
+        results = pd.DataFrame({"SessionKey": 1, "Driver": ["CCC", "AAA", "DDD", "BBB"],
+                                "Order": [1, 2, 3, 4]})
+        self.assertEqual(S.classification(raw), ["AAA", "BBB", "CCC", "DDD"])   # by lap times
+        self.assertEqual(S.classification(raw, results), ["CCC", "AAA", "DDD", "BBB"])
+        self.assertEqual(S.actual_plans(raw, results)["Driver"].iloc[0], "CCC")
+
+    def test_falls_back_when_race_has_no_results(self):
+        raw = raw_race(stops={"AAA": [8]})
+        other = pd.DataFrame({"SessionKey": 99, "Driver": ["DDD"], "Order": [1]})
+        self.assertEqual(S.classification(raw, other), S.classification(raw))
+
+    def test_classified_driver_without_laps_is_skipped(self):
+        raw = raw_race(stops={d: [8] for d in ("AAA", "BBB", "CCC", "DDD")})
+        results = pd.DataFrame({"SessionKey": 1, "Driver": ["ZZZ", "AAA", "BBB", "CCC", "DDD"],
+                                "Order": [1, 2, 3, 4, 5]})
+        self.assertEqual(S.actual_plans(raw, results)["Driver"].tolist(), ["AAA", "BBB", "CCC", "DDD"])
+
+    def test_zero_stop_is_not_comparable(self):
+        raw = raw_race(stops={"BBB": [8]})          # AAA never pits: one stint
+        actual = S.actual_plans(raw).set_index("Driver")
+        self.assertFalse(actual.loc["AAA", "Comparable"])
+        self.assertTrue(actual.loc["BBB", "Comparable"])
+
+
 FEATURES = S.DATA_DIR / "features.parquet"
 
 

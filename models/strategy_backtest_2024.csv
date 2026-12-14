@@ -6,11 +6,11 @@ Suzuka,53,23.2,1-stop,3.9,VER 2-stop,,2,False
 Shanghai,56,24.7,1-stop,8.9,VER 2-stop,18.4,10,False
 Miami,57,21.0,1-stop,10.2,NOR 1-stop,0.0,6,True
 Imola,63,28.1,1-stop,12.1,VER 1-stop,1.9,0,True
-Monaco,78,18.0,2-stop,6.3,HAM 1-stop,11.7,1,False
+Monaco,78,18.0,2-stop,6.3,LEC 0-stop,,1,False
 Barcelona,66,23.3,1-stop,9.1,VER 2-stop,11.1,0,False
 Spielberg,71,21.4,2-stop,3.1,RUS 2-stop,0.7,1,True
 Budapest,70,20.7,2-stop,1.8,PIA 2-stop,1.7,0,True
-Spa-Francorchamps,44,20.0,1-stop,2.9,RUS 1-stop,10.1,0,True
+Spa-Francorchamps,44,20.0,1-stop,2.9,HAM 2-stop,6.4,0,False
 Zandvoort,72,24.2,1-stop,4.2,NOR 1-stop,2.1,0,True
 Monza,53,27.0,1-stop,9.6,LEC 1-stop,8.7,0,True
 Baku,51,24.1,1-stop,15.8,PIA 1-stop,1.7,0,True

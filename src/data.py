@@ -206,9 +206,39 @@ def race_file_name(race: dict) -> str:
     return f"races/{race['year']}_{race['date_start'][5:10]}_{race['location'].lower().replace(' ', '_')}.parquet"
 
 
+def load_session_results(race: dict) -> pd.DataFrame:
+    """Official classification of a race: one row per driver.
+
+    Position is empty for drivers not classified (retired, disqualified); they
+    are ordered after the classified drivers by laps completed.
+    """
+    res = pd.DataFrame(get("session_result", session_key=race["session_key"]))
+    if res.empty:
+        return res
+    drivers = pd.DataFrame(get("drivers", session_key=race["session_key"]))
+    res = res.merge(drivers[["driver_number", "name_acronym"]], on="driver_number", how="left")
+    out = pd.DataFrame({
+        "Year": race["year"],
+        "Location": race["location"],
+        "SessionKey": race["session_key"],
+        "Driver": res["name_acronym"],
+        "DriverNumber": res["driver_number"],
+        "Position": pd.to_numeric(res["position"], errors="coerce").astype("Int64"),
+        "Laps": pd.to_numeric(res.get("number_of_laps"), errors="coerce").astype("Int64"),
+        "DNF": res.get("dnf", False).fillna(False).astype(bool),
+        "DSQ": res.get("dsq", False).fillna(False).astype(bool),
+    })
+    out = out.sort_values(["Position", "Laps"], ascending=[True, False], na_position="last")
+    out["Order"] = range(1, len(out) + 1)          # 1 = winner, then everyone after
+    return out.reset_index(drop=True)
+
+
 def load_seasons(years: list[int]) -> pd.DataFrame:
-    """Download every finished race of the given seasons, one file per race + one combined."""
-    frames, failed = [], []
+    """Download every finished race of the given seasons, one file per race + one combined.
+
+    Official results are saved alongside in data/results.parquet.
+    """
+    frames, results, failed = [], [], []
     for year in years:
         races = list_races(year)
         print(f"\n{year}: {len(races)} races")
@@ -222,11 +252,20 @@ def load_seasons(years: list[int]) -> pd.DataFrame:
                 continue
             save(df, race_file_name(race))
             frames.append(df)
+            try:
+                results.append(load_session_results(race))
+            except Exception as exc:          # results are optional; laps still useful
+                print(f"  ! {label:28} no official results: {exc}")
             print(f"  ✓ {label:28} {len(df):5} laps  {df['Driver'].nunique():2} drivers  "
                   f"SC/VSC laps: {df.loc[df['IsNeutralised'], 'LapNumber'].nunique():2}  "
                   f"compounds: {','.join(sorted(df['Compound'].dropna().unique()))}")
     if failed:
         print(f"\nFailed races ({len(failed)}): {failed}")
+    results = [r for r in results if not r.empty]
+    if results:
+        res = pd.concat(results, ignore_index=True)
+        save(res, "results.parquet")
+        print(f"\nOfficial results for {res['SessionKey'].nunique()} races -> data/results.parquet")
     return pd.concat(frames, ignore_index=True)
 
 

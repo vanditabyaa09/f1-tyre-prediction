@@ -215,21 +215,40 @@ def strategy_stops(raw_race: pd.DataFrame) -> pd.Series:
     return real.groupby("Driver").size().reindex(raw_race["Driver"].unique(), fill_value=0)
 
 
-def actual_plans(raw_race: pd.DataFrame) -> pd.DataFrame:
-    """The plan each driver really ran, in finishing order (approximate)."""
-    from src.plots import finishing_order, stint_table
+def classification(raw_race: pd.DataFrame, results: pd.DataFrame | None = None) -> list[str]:
+    """Drivers in finishing order: the official result when we have it.
+
+    Without official results the order is rebuilt from lap times, which can be
+    wrong after a red flag (Monaco 2024) or a disqualification (Spa 2024).
+    """
+    from src.plots import finishing_order
+    if results is not None:
+        res = results[results["SessionKey"] == raw_race["SessionKey"].iloc[0]]
+        if len(res):
+            ordered = res.sort_values("Order")["Driver"].tolist()
+            return ordered + [d for d in finishing_order(raw_race) if d not in ordered]
+    return finishing_order(raw_race)
+
+
+def actual_plans(raw_race: pd.DataFrame, results: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The plan each driver really ran, in finishing order."""
+    from src.plots import stint_table
     stints = stint_table(raw_race)
     stops_by_driver = strategy_stops(raw_race)
     total = raw_race["LapNumber"].max()
     rows = []
-    for pos, drv in enumerate(finishing_order(raw_race), start=1):
+    for pos, drv in enumerate(classification(raw_race, results), start=1):
+        if drv not in stops_by_driver.index:      # classified but no laps (e.g. did not start)
+            continue
         s = stints[stints["Driver"] == drv].sort_values("Stint")
         plan = tuple((c, int(n)) for c, n in zip(s["Compound"], s["Laps"]))
         # Stops = real pit-lane visits; a tyre change under a red flag is not a stop.
         stops = int(stops_by_driver[drv])
         rows.append({"Pos": pos, "Driver": drv, "Plan": plan, "Stops": stops,
                      "Finished": int(s["LastLap"].max()) == total,
-                     "Comparable": len(plan) - 1 == stops})
+                     # Comparable with simulated plans only if stints = stops + 1 and the
+                     # plan is legal (>= 2 stints; a 0-stop is only possible after a red flag).
+                     "Comparable": len(plan) - 1 == stops and len(plan) >= 2})
     return pd.DataFrame(rows)
 
 
@@ -319,7 +338,9 @@ def simulate(year: int, gp: str, make_figures: bool = True) -> dict:
     cost = lap_cost_table(model, race, total_laps)
     plans = search(stint_cost_table(cost), total_laps, pit_loss, max_stint)
 
-    actual = actual_plans(raw_race)
+    results_file = DATA_DIR / "results.parquet"
+    results = pd.read_parquet(results_file) if results_file.exists() else None
+    actual = actual_plans(raw_race, results)
     winner = actual.iloc[0]
     winner_row = None
     if winner["Finished"] and winner["Comparable"]:   # skip red-flag tyre changes

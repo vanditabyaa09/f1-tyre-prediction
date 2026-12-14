@@ -137,6 +137,32 @@ class LoadSessionLapsTest(unittest.TestCase):
         self.assertTrue(df["TrackTemp"].isna().all())
 
 
+class SessionResultsTest(unittest.TestCase):
+    RESULTS = [
+        {"driver_number": 44, "position": 2, "number_of_laps": 5, "dnf": False, "dsq": False},
+        {"driver_number": 1, "position": None, "number_of_laps": 5, "dnf": False, "dsq": True},
+        {"driver_number": 16, "position": 1, "number_of_laps": 5, "dnf": False, "dsq": False},
+        {"driver_number": 4, "position": None, "number_of_laps": 2, "dnf": True, "dsq": False},
+    ]
+    DRIVERS = [{"driver_number": n, "name_acronym": a}
+               for n, a in [(44, "HAM"), (1, "VER"), (16, "LEC"), (4, "NOR")]]
+
+    def fake(self, endpoint, **params):
+        return {"session_result": self.RESULTS, "drivers": self.DRIVERS}[endpoint]
+
+    def test_order_is_classified_then_unclassified_by_laps(self):
+        with mock.patch.object(data, "get", side_effect=self.fake):
+            res = data.load_session_results(RACE)
+        self.assertEqual(res["Driver"].tolist(), ["LEC", "HAM", "VER", "NOR"])
+        self.assertEqual(res["Order"].tolist(), [1, 2, 3, 4])
+        self.assertTrue(res.set_index("Driver").loc["VER", "DSQ"])
+        self.assertTrue(pd.isna(res.set_index("Driver").loc["NOR", "Position"]))
+
+    def test_no_results(self):
+        with mock.patch.object(data, "get", return_value=[]):
+            self.assertTrue(data.load_session_results(RACE).empty)
+
+
 class FindRaceTest(unittest.TestCase):
     RACES = [dict(RACE, session_key=1),
              dict(RACE, session_key=2, location="Miami", country_name="United States",
@@ -185,6 +211,17 @@ class RealDatasetTest(unittest.TestCase):
                         {"SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET", "UNKNOWN"})
         self.assertLess(df["LapTimeSeconds"].isna().mean(), 0.01)
         self.assertTrue(df["TrackTemp"].dropna().between(5, 70).all())
+
+    def test_official_results(self):
+        results = data.DATA_DIR / "results.parquet"
+        if not results.exists():
+            self.skipTest("no results.parquet")
+        res = pd.read_parquet(results)
+        self.assertEqual(res["SessionKey"].nunique(), 46)
+        winners = res[res["Order"] == 1].set_index(["Year", "Location"])["Driver"]
+        self.assertEqual(winners[(2024, "Monaco")], "LEC")
+        self.assertEqual(winners[(2024, "Spa-Francorchamps")], "HAM")   # RUS disqualified
+        self.assertEqual(winners[(2024, "Sakhir")], "VER")
 
     def test_known_race_bahrain_2024(self):
         bah = self.df[(self.df["Year"] == 2024) & (self.df["Location"] == "Sakhir")]
