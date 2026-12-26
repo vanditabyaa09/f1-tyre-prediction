@@ -52,3 +52,41 @@ export interface RaceIndex {
   schema: number;
   races: RaceIndexEntry[];
 }
+
+export interface ModelScore {
+  model: string;
+  MAE: number;
+  RMSE: number;
+  R2: number;
+  "MAE vs baseline": string;
+}
+
+export interface ModelData {
+  schema: number;
+  laps: number;
+  races: number;
+  cvByRace: ModelScore[];
+  season2023to2024: ModelScore[];
+  linear: Record<string, number>; // coefficients: FuelLoad, TyreLife_Soft, IsSoft, ...
+  circuitExtraWear: Record<string, number>; // location -> extra s per lap of tyre age
+  curves: Record<Compound, number[]>; // seconds lost vs a new tyre, index = age - 1
+  curvesByCircuit: Record<string, Record<Compound, number[]>>;
+}
+
+export interface BacktestRow {
+  Race: string;
+  Laps: number;
+  PitLoss: number;
+  Model: string;
+  Margin: number | null; // null: no legal one-stop
+  Winner: string;
+  WinnerGap: number | null; // null: winner's plan can't be compared
+  SCLaps: number;
+  Agree: boolean;
+}
+
+export interface Backtest {
+  schema: number;
+  year: number;
+  rows: BacktestRow[];
+}

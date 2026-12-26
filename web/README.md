@@ -23,6 +23,19 @@ python -m src.export_web   # -> web/public/data (41 races, ~1.7 MB)
 The strategy search runs in the browser (`src/lib/strategy.ts`, a port of
 `src/strategy.py`); every race is searched in a few milliseconds.
 
+## Page
+
+One page (`src/app/page.tsx`), every number computed from the exported data:
+
+| Section | Component |
+|---|---|
+| Hero + headline numbers | `page.tsx` |
+| FIG. 1 Strategy explorer: race picker, draggable pit stops (mouse, touch or arrow keys), tyre switches, pit-loss slider, race trace, fastest plans | `components/StrategyExplorer.tsx`, `RaceTraceChart.tsx` |
+| FIG. 2 Tyre wear by circuit | `components/WearExplorer.tsx` |
+| FIG. 3 Model accuracy, TABLE 3 2024 backtest, FIG. 4 pipeline, footer | `page.tsx` |
+
+**Your links:** set `githubUrl`, `resumeUrl` and `email` in `src/lib/site.ts`; empty ones are hidden.
+
 ## Commands
 
 ```bash
